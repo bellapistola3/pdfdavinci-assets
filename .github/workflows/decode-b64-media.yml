@@ -1,0 +1,52 @@
+name: Decode base64 media
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Decode Instagram encodings, commit binaries, remove temporary files
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mapfile -t parts < <(find instagram -type f -name '*.b64.[0-9][0-9]' | sort)
+          if [ "${#parts[@]}" -gt 0 ]; then
+            declare -A prefixes
+            for f in "${parts[@]}"; do
+              prefixes["${f%.*}"]=1
+            done
+            for prefix in "${!prefixes[@]}"; do
+              echo "Assembling $prefix"
+              cat $(printf '%s\n' "$prefix".[0-9][0-9] | sort) > "$prefix"
+              test -s "$prefix"
+              git rm -f -- "$prefix".[0-9][0-9]
+            done
+          fi
+          mapfile -t files < <(find instagram -type f -name '*.b64' | sort)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No .b64 files found under instagram/"
+            exit 1
+          fi
+          for f in "${files[@]}"; do
+            out="${f%.b64}"
+            echo "Decoding $f -> $out"
+            base64 -d "$f" > "$out"
+            test -s "$out"
+            git add -- "$out"
+            git rm -f -- "$f"
+          done
+          if [ -f .github/workflows/decode-b64-media.yml ]; then
+            git rm -f -- .github/workflows/decode-b64-media.yml
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Add Instagram Reel assets for December 2026 (cyber ID-card story)."
+          git push
